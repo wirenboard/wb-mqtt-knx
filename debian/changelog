@@ -1,3 +1,10 @@
+wb-mqtt-knx (1.15.0) stable; urgency=medium
+
+  * Add readOnStart option to disable reading group objects on startup
+  * Add rate limit for requests sent after connecting to knxd
+
+ -- Ilya Titov <ilya.titov@wirenboard.com>  Mon, 30 Nov 2026 10:43:12 +0300
+
 wb-mqtt-knx (1.14.5) stable; urgency=medium
 
   * Update LICENSE: Wiren Board as the copyright holder,

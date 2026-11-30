@@ -6,6 +6,7 @@ void Configurator::ConfigureObjectController(IKnxGroupObjectController& controll
                                              object::IGroupObjectMqttBuilder& groupObjectBuilder)
 {
     auto devices = ConfigRoot["devices"];
+    const bool readOnStart = ConfigRoot.get("readOnStart", true).asBool();
 
     for (const auto& device: devices) {
         auto deviceIdStr = device["deviceId"].asString();
@@ -25,7 +26,7 @@ void Configurator::ConfigureObjectController(IKnxGroupObjectController& controll
             if (control.isMember(feedbackGroupAdsressStr) && !control[feedbackGroupAdsressStr].asString().empty()) {
                 goSettings.FeedbackGroupAddress = TKnxGroupAddress{control[feedbackGroupAdsressStr].asString()};
             }
-            goSettings.ReadRequestAfterStart = true;
+            goSettings.ReadRequestAfterStart = readOnStart;
             goSettings.ReadRequestPollInterval = std::chrono::milliseconds(control["readPollInterval"].asInt());
             goSettings.ReadResponseTimeout = std::chrono::milliseconds(control["readPollTimeout"].asInt());
 
