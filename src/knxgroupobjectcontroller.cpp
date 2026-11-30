@@ -1,10 +1,12 @@
 #include "knxgroupobjectcontroller.h"
+#include <algorithm>
 
 using namespace knx;
 
 TKnxGroupObjectController::TKnxGroupObjectController(PSender<TTelegram> pSender, std::chrono::milliseconds tickInterval)
     : Sender(std::move(pSender)),
-      TickInterval(tickInterval)
+      TickInterval(tickInterval),
+      StartupReadPeriod(std::max<uint32_t>(1, StartupReadInterval / tickInterval))
 {}
 
 bool TKnxGroupObjectController::AddGroupObject(const object::PGroupObject& groupObject,
@@ -51,11 +53,12 @@ bool TKnxGroupObjectController::RemoveGroupObject(const TKnxGroupAddress& addres
 void TKnxGroupObjectController::Notify(const TKnxEvent& event, const TTelegram& knxTelegram)
 {
     if (event == TKnxEvent::KnxdSocketConnected) {
+        std::lock_guard<std::mutex> lg(StartupReadMutex);
+        StartupReadQueue.clear();
+        StartupReadCounter = 0;
         for (auto& itemPair: GroupObjectList) {
-            auto& address = itemPair.first;
-            auto& item = itemPair.second;
-            if (item->Settings.ReadRequestAfterStart) {
-                Send({address, telegram::TApci::GroupValueRead, {0}});
+            if (itemPair.second->Settings.ReadRequestAfterStart) {
+                StartupReadQueue.push_back(itemPair.first);
             }
         }
     }
@@ -93,9 +96,30 @@ void TKnxGroupObjectController::Send(const object::TGroupObjectTransaction& tran
     Sender->Send(knxTelegram);
 }
 
+void TKnxGroupObjectController::ProcessStartupReadQueue()
+{
+    TKnxGroupAddress address;
+    {
+        std::lock_guard<std::mutex> lg(StartupReadMutex);
+        if (StartupReadQueue.empty()) {
+            return;
+        }
+        if (StartupReadCounter > 0) {
+            --StartupReadCounter;
+            return;
+        }
+        StartupReadCounter = StartupReadPeriod - 1;
+        address = StartupReadQueue.front();
+        StartupReadQueue.pop_front();
+    }
+    Send({address, telegram::TApci::GroupValueRead, {0}});
+}
+
 void TKnxGroupObjectController::Notify(const TTickTimerEvent& timerEvent)
 {
     if (timerEvent == TTickTimerEvent::TimeIsUp) {
+        ProcessStartupReadQueue();
+
         for (auto& itemPair: GroupObjectList) {
             auto& address = itemPair.first;
             auto& item = itemPair.second;

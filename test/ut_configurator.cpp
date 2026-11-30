@@ -49,6 +49,7 @@ TEST_F(ConfiguratorTest, CongigureController)
         .WillRepeatedly([addressList, &index](const knx::object::PGroupObject& groupObject,
                                               const knx::TGroupObjectSettings& settings) {
             EXPECT_EQ(addressList[index].ToString(), settings.GroupAddress.ToString());
+            EXPECT_TRUE(settings.ReadRequestAfterStart);
             ++index;
             return true;
         });
@@ -63,6 +64,26 @@ TEST_F(ConfiguratorTest, CongigureController)
 
     auto configurator = std::make_unique<knx::Configurator>(SourceDir + "/test/config/wb-mqtt-knx.conf",
                                                             SourceDir + "/wb-mqtt-knx.schema.json");
+
+    configurator->ConfigureObjectController(*goController, *groupObjectMqttBuilder);
+}
+
+TEST_F(ConfiguratorTest, ReadOnStartDisabled)
+{
+    auto goController = std::make_unique<StrictMock<TKnxGroupObjectControllerMock>>();
+
+    EXPECT_CALL(*goController, AddGroupObject(_, _))
+        .Times(2)
+        .WillRepeatedly([](const knx::object::PGroupObject&, const knx::TGroupObjectSettings& settings) {
+            EXPECT_FALSE(settings.ReadRequestAfterStart);
+            return true;
+        });
+
+    auto groupObjectMqttBuilder = std::make_shared<NiceMock<TGroupObjectMqttBuilderMock>>();
+
+    auto configurator =
+        std::make_unique<knx::Configurator>(SourceDir + "/test/config/wb-mqtt-knx_no_read_on_start.conf",
+                                            SourceDir + "/wb-mqtt-knx.schema.json");
 
     configurator->ConfigureObjectController(*goController, *groupObjectMqttBuilder);
 }

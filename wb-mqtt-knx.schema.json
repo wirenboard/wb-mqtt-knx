@@ -214,6 +214,13 @@
       "_format": "checkbox",
       "propertyOrder": 3
     },
+    "readOnStart": {
+      "type": "boolean",
+      "title": "Read Group Object values on startup",
+      "default": true,
+      "_format": "checkbox",
+      "propertyOrder": 4
+    },
     "devices": {
       "type": "array",
       "title": "List of Devices",
@@ -234,7 +241,8 @@
   },
   "defaultProperties": [
     "configVersion",
-    "debug"
+    "debug",
+    "readOnStart"
   ],
   "required": [
     "configVersion",
@@ -256,6 +264,7 @@
       "KNX Group Objects Configuration": "Настройка Групповых объектов KNX",
       "Enable debug logging": "Включить отладочные сообщения",
       "Enable the KNX Gateway Device: knx/data": "Включить устройство KNX моста: knx/data",
+      "Read Group Object values on startup": "Читать значения Групповых объектов при запуске",
       "List of Devices": "Список устройств",
       "Device": "Устройство",
       "Device ID": "Идентификатор устройства в MQTT",

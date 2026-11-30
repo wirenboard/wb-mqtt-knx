@@ -39,9 +39,39 @@ protected:
     void TearDown() override
     {}
 
+    void AddReadOnStartObjects(const std::vector<knx::TKnxGroupAddress>& addresses, bool readRequestAfterStart)
+    {
+        for (const auto& address: addresses) {
+            knx::TGroupObjectSettings goSettings;
+            goSettings.GroupAddress = address;
+            goSettings.ReadRequestAfterStart = readRequestAfterStart;
+            EXPECT_TRUE(Controller->AddGroupObject(std::make_shared<NiceMock<TGroupObjectMock>>(), goSettings));
+        }
+    }
+
+    void RecordSentReads()
+    {
+        EXPECT_CALL(*TelegramSender, Send(_)).WillRepeatedly([this](const knx::TTelegram& telegram) {
+            EXPECT_EQ(telegram.Tpdu().GetAPCI(), knx::telegram::TApci::GroupValueRead);
+            SentReads.emplace_back(telegram.GetReceiverAddress());
+        });
+    }
+
+    void Tick(int count)
+    {
+        for (int i = 0; i < count; ++i) {
+            TickTimerObserverStub.NotifyAll(knx::TTickTimerEvent::TimeIsUp);
+        }
+    }
+
     std::shared_ptr<knx::TKnxGroupObjectController> Controller;
     std::shared_ptr<TTelegramSenderMock> TelegramSender;
     std::chrono::milliseconds TickTime{10};
+    int StartupReadPeriod = knx::TKnxGroupObjectController::StartupReadInterval / TickTime;
+
+    TEventObserverStub EventObserverStub;
+    TTickTimerObserverStub TickTimerObserverStub;
+    std::vector<knx::TKnxGroupAddress> SentReads;
 };
 
 TEST_F(KnxGroupObjectControllerTest, AddObject)
@@ -71,24 +101,85 @@ TEST_F(KnxGroupObjectControllerTest, RemoveObject)
 
 TEST_F(KnxGroupObjectControllerTest, ReadRequestAfterStart)
 {
-    TEventObserverStub eventObserverStub;
-    TTickTimerObserverStub tickTimerObserverStub;
-
     knx::TKnxGroupAddress address{"1/1/1"};
     knx::TGroupObjectSettings goSettings;
     goSettings.GroupAddress = address;
     goSettings.ReadRequestAfterStart = true;
     auto groupObjectMock = std::make_shared<TGroupObjectMock>();
     EXPECT_CALL(*groupObjectMock, SetKnxSender(address, _)).Times(1);
-    EXPECT_CALL(*TelegramSender, Send(_)).Times(1);
+    RecordSentReads();
     EXPECT_CALL(*groupObjectMock, KnxNotifyEvent(_)).WillOnce([](const knx::TKnxEvent& event) {
         EXPECT_EQ(event, knx::TKnxEvent::KnxdSocketConnected);
     });
     EXPECT_TRUE(Controller->AddGroupObject(groupObjectMock, goSettings));
-    eventObserverStub.Subscribe(Controller);
-    tickTimerObserverStub.Subscribe(Controller);
+    EventObserverStub.Subscribe(Controller);
+    TickTimerObserverStub.Subscribe(Controller);
 
-    eventObserverStub.NotifyAll(knx::TKnxEvent::KnxdSocketConnected, knx::TTelegram{});
+    EventObserverStub.NotifyAll(knx::TKnxEvent::KnxdSocketConnected, knx::TTelegram{});
+    EXPECT_TRUE(SentReads.empty());
+
+    Tick(1);
+    ASSERT_EQ(SentReads.size(), 1u);
+    EXPECT_EQ(SentReads[0], address);
+
+    Tick(10 * StartupReadPeriod);
+    EXPECT_EQ(SentReads.size(), 1u);
+}
+
+TEST_F(KnxGroupObjectControllerTest, ReadRequestAfterStartRateLimit)
+{
+    std::vector<knx::TKnxGroupAddress> addresses{{1, 1, 1}, {1, 1, 2}, {1, 1, 3}};
+    AddReadOnStartObjects(addresses, true);
+    RecordSentReads();
+    EventObserverStub.Subscribe(Controller);
+    TickTimerObserverStub.Subscribe(Controller);
+
+    EventObserverStub.NotifyAll(knx::TKnxEvent::KnxdSocketConnected, knx::TTelegram{});
+    EXPECT_TRUE(SentReads.empty());
+
+    Tick(1);
+    EXPECT_EQ(SentReads.size(), 1u);
+    Tick(StartupReadPeriod - 1);
+    EXPECT_EQ(SentReads.size(), 1u);
+    Tick(1);
+    EXPECT_EQ(SentReads.size(), 2u);
+    Tick(StartupReadPeriod);
+    EXPECT_EQ(SentReads.size(), 3u);
+    Tick(10 * StartupReadPeriod);
+    EXPECT_EQ(SentReads, addresses);
+}
+
+TEST_F(KnxGroupObjectControllerTest, ReadRequestAfterStartRestartsOnReconnect)
+{
+    std::vector<knx::TKnxGroupAddress> addresses{{1, 1, 1}, {1, 1, 2}, {1, 1, 3}};
+    AddReadOnStartObjects(addresses, true);
+    RecordSentReads();
+    EventObserverStub.Subscribe(Controller);
+    TickTimerObserverStub.Subscribe(Controller);
+
+    EventObserverStub.NotifyAll(knx::TKnxEvent::KnxdSocketConnected, knx::TTelegram{});
+    Tick(1);
+    EXPECT_EQ(SentReads.size(), 1u);
+
+    EventObserverStub.NotifyAll(knx::TKnxEvent::KnxdSocketConnected, knx::TTelegram{});
+    Tick(1);
+    EXPECT_EQ(SentReads.size(), 2u);
+    Tick(10 * StartupReadPeriod);
+
+    std::vector<knx::TKnxGroupAddress> expected{addresses[0]};
+    expected.insert(expected.end(), addresses.begin(), addresses.end());
+    EXPECT_EQ(SentReads, expected);
+}
+
+TEST_F(KnxGroupObjectControllerTest, ReadRequestAfterStartDisabled)
+{
+    AddReadOnStartObjects({{1, 1, 1}, {1, 1, 2}}, false);
+    EXPECT_CALL(*TelegramSender, Send(_)).Times(0);
+    EventObserverStub.Subscribe(Controller);
+    TickTimerObserverStub.Subscribe(Controller);
+
+    EventObserverStub.NotifyAll(knx::TKnxEvent::KnxdSocketConnected, knx::TTelegram{});
+    Tick(10 * StartupReadPeriod);
 }
 
 TEST_F(KnxGroupObjectControllerTest, SendTelegram)

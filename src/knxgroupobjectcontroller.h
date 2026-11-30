@@ -6,8 +6,10 @@
 #include "knxgroupobject/igroupobject.h"
 #include "knxtelegram.h"
 #include "ticktimer.h"
+#include <deque>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <utility>
 
 namespace knx
@@ -19,6 +21,8 @@ namespace knx
                                      public std::enable_shared_from_this<TKnxGroupObjectController>
     {
     public:
+        static constexpr std::chrono::milliseconds StartupReadInterval{100};
+
         explicit TKnxGroupObjectController() = delete;
         explicit TKnxGroupObjectController(knx::PSender<TTelegram> pSender, std::chrono::milliseconds tickInterval);
 
@@ -43,8 +47,15 @@ namespace knx
 
         void Send(const object::TGroupObjectTransaction& transaction) override;
 
+        void ProcessStartupReadQueue();
+
         PSender<TTelegram> Sender;
         std::chrono::milliseconds TickInterval;
         std::map<TKnxGroupAddress, std::shared_ptr<TGroupObjectListItem>> GroupObjectList;
+
+        std::mutex StartupReadMutex;
+        std::deque<TKnxGroupAddress> StartupReadQueue;
+        uint32_t StartupReadPeriod{1};
+        uint32_t StartupReadCounter{0};
     };
 }

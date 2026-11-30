@@ -87,6 +87,10 @@ $ mosquitto_pub -t '/devices/knx/controls/data/on' -m "g:9/7/55 GroupValueWrite 
     // Опция включает KNX gateway. Отображается как отдельное устройство в топике /devices/knx
     "enableLegacyKnxDevice": true,
 
+    // Опрашивать все групповые адреса после подключения к knxd (по умолчанию true).
+    // Запросы отправляются не чаще 10 раз в секунду
+    "readOnStart": true,
+
     // Список wb-mqtt устройств
     // Устройства предназначены для группирования объектов
     "devices": [
